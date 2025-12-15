@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+  <title>Snowball Fight</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: black;
+      touch-action: none;
+      font-family: sans-serif;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      margin: 0 auto;
+    }
+    button {
+      position: absolute;
+      left: 50%;
+      top: 55%;
+      transform: translate(-50%, -50%);
+      padding: 12px 24px;
+      font-size: 20px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<button id="restart">Restart</button>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const restartBtn = document.getElementById("restart");
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+canvas.addEventListener("touchmove", e => {
+  e.preventDefault();
+  targetX = e.touches[0].clientX;
+}, { passive: false });
+
+canvas.addEventListener("touchstart", e => {
+  e.preventDefault();
+  unlockAudio();
+  charging = true;
+}, { passive: false });
+
+canvas.addEventListener("touchend", e => {
+  e.preventDefault();
+  fireCharge();
+}, { passive: false });
+
+// Images
+const bgImg = new Image();
+bgImg.src = "floating-ice-background-top-down-260nw-2187211229.PNG";
+
+const playerImg = new Image();
+playerImg.src = "pixelcut-export.png";
+
+const enemyImg = new Image();
+enemyImg.src = "make_the_red_parts_of_him_green-.png";
+
+// Sounds (must be triggered after user input – browser rule)
+const shootSound = new Audio();
+shootSound.src = "data:audio/wav;base64,UklGRmQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YVgAAAAA";
+
+const hitSound = new Audio();
+hitSound.src = "data:audio/wav;base64,UklGRmQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YVgAAAAA";
+
+let audioUnlocked = false;
+function unlockAudio() {
+  if (!audioUnlocked) {
+    shootSound.play().catch(()=>{});
+    hitSound.play().catch(()=>{});
+    audioUnlocked = true;
+  }
+}
+
+let player, enemies, snowballs, enemySnowballs, score, gameOver;
+let charging = false;
+let charge = 0;
+
+function resetGame() {
+  player = { x: canvas.width/2, y: canvas.height-110, r: 26, hp: 5, flash: 0 };
+  enemies = [];
+  snowballs = [];
+  enemySnowballs = [];
+  score = 0;
+  gameOver = false;
+  charging = false;
+  charge = 0;
+  restartBtn.style.display = "none";
+}
+resetGame();
+
+function spawnEnemy() {
+  const type = Math.random();
+  let enemy = {
+    x: Math.random() * (canvas.width - 80) + 40,
+    y: 100,
+    r: 26,
+    flash: 0,
+    cooldown: 80,
+    dx: 0,
+    fireMode: "single"
+  };
+
+  if (type < 0.33) {
+    enemy.hp = 3;
+    enemy.maxHp = 3;
+    enemy.dx = Math.random() < 0.5 ? -2 : 2; // side-to-side
+  } else if (type < 0.55) {
+    enemy.hp = 2;
+    enemy.maxHp = 2;
+    enemy.fireMode = "double"; // NEW enemy
+  } else {
+    enemy.hp = 1;
+    enemy.maxHp = 1;
+  }
+
+  enemies.push(enemy);
+}
+setInterval(spawnEnemy, 1400);
+
+// Input (mouse + touch + charge shot)
+let targetX = player.x;
+canvas.addEventListener("mousemove", e => targetX = e.clientX);
+canvas.addEventListener("mousedown", () => { unlockAudio(); charging = true; });
+canvas.addEventListener("mouseup", () => fireCharge());
+
+canvas.addEventListener("touchmove", e => targetX = e.touches[0].clientX);
+canvas.addEventListener("touchstart", () => { unlockAudio(); charging = true; });
+canvas.addEventListener("touchend", () => fireCharge());
+
+function fireCharge() {
+  if (!charging || gameOver) return;
+  shootSound.currentTime = 0;
+  shootSound.play();
+
+  const power = Math.min(charge, 40);
+  snowballs.push({ x: player.x, y: player.y - 20, dy: -10 - power/6, dmg: power > 20 ? 2 : 1 });
+  charging = false;
+  charge = 0;
+}
+
+function enemyShoot(e) {
+  enemySnowballs.push({ x: e.x, y: e.y + 20, dy: 6 });
+  if (e.fireMode === "double") {
+    setTimeout(() => {
+      enemySnowballs.push({ x: e.x, y: e.y + 20, dy: 6 });
+    }, 200);
+  }
+}
+
+function update() {
+  if (gameOver) return;
+
+  player.x += (targetX - player.x) * 0.25;
+
+  if (charging) charge++;
+
+  snowballs.forEach(b => b.y += b.dy);
+  enemySnowballs.forEach(b => b.y += b.dy);
+
+  snowballs = snowballs.filter(b => b.y > -40);
+  enemySnowballs = enemySnowballs.filter(b => b.y < canvas.height + 40);
+
+  enemies.forEach(e => {
+    e.x += e.dx;
+    if (e.x < 40 || e.x > canvas.width - 40) e.dx *= -1;
+
+    e.cooldown--;
+    if (e.cooldown <= 0) {
+      enemyShoot(e);
+      e.cooldown = 90;
+    }
+    if (e.flash > 0) e.flash--;
+  });
+
+  if (player.flash > 0) player.flash--;
+
+  snowballs.forEach((b, bi) => {
+    enemies.forEach((e, ei) => {
+      if (Math.hypot(b.x - e.x, b.y - e.y) < e.r) {
+        hitSound.currentTime = 0;
+        hitSound.play();
+        e.hp -= b.dmg;
+        e.flash = 6;
+        snowballs.splice(bi, 1);
+        if (e.hp <= 0) {
+          enemies.splice(ei, 1);
+          score++;
+        }
+      }
+    });
+  });
+
+  enemySnowballs.forEach(b => {
+    if (Math.hypot(b.x - player.x, b.y - player.y) < player.r) {
+      hitSound.currentTime = 0;
+      hitSound.play();
+      player.hp--;
+      player.flash = 6;
+      enemySnowballs = [];
+      if (player.hp <= 0) {
+        gameOver = true;
+        restartBtn.style.display = "block";
+      }
+    }
+  });
+}
+
+function drawHealthBar(x, y, w, h, hp, maxHp) {
+  ctx.fillStyle = "#333";
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = "#4caf50";
+  ctx.fillRect(x, y, w * (hp / maxHp), h);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Background
+  if (bgImg.complete) {
+    ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
+  }
+
+  // Player
+  if (player.flash % 2 === 0) {
+    ctx.drawImage(playerImg, player.x - 36, player.y - 36, 72, 72);
+  }
+  drawHealthBar(20, canvas.height - 28, 140, 12, player.hp, 5);
+
+  // Charge meter
+  if (charging) {
+    ctx.fillStyle = "rgba(0,0,0,0.5)";
+    ctx.fillRect(player.x - 30, player.y + 30, 60, 6);
+    ctx.fillStyle = "#00e5ff";
+    ctx.fillRect(player.x - 30, player.y + 30, Math.min(charge, 40) * 1.5, 6);
+  }
+
+  // Enemies
+  enemies.forEach(e => {
+    if (e.flash % 2 === 0) {
+      ctx.drawImage(enemyImg, e.x - 36, e.y - 36, 72, 72);
+    }
+    drawHealthBar(e.x - 22, e.y - 50, 44, 6, e.hp, e.maxHp);
+  });
+
+  // Snowballs
+  ctx.fillStyle = "#6aaeff";
+  snowballs.forEach(b => {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.fillStyle = "#ff6a6a";
+  enemySnowballs.forEach(b => {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.fillStyle = "black";
+  ctx.font = "20px sans-serif";
+  ctx.fillText("Score: " + score, 20, 30);
+
+  if (gameOver) {
+    ctx.font = "48px sans-serif";
+    ctx.fillText("Game Over", canvas.width/2 - 130, canvas.height/2 - 40);
+  }
+}
+
+restartBtn.onclick = () => resetGame();
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
